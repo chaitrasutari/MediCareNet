@@ -23,16 +23,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t medicarenet-api .
-      # Start the container and check it answers. There is no model in CI, so
-      # /health returns 503 with "no model", which still proves the app runs.
+
+      # Start the container and check the app answers. There is no model in CI,
+      # so /health returns 503 with "no model"; that still proves the image
+      # boots and serves. Both 200 and 503 count as up, and curl runs without
+      # -f so that a 503 body is still written to the file.
       - name: Smoke test the image
         run: |
           docker run -d --name api -p 5000:5000 medicarenet-api
-          for i in $(seq 1 20); do
-            if curl -fsS -o /tmp/health -w '%{http_code}' http://localhost:5000/health \
-               | grep -qE '200|503'; then break; fi
-            sleep 1
+          code=""
+          for i in $(seq 1 30); do
+            code=$(curl -sS -o health.json -w '%{http_code}' http://localhost:5000/health || true)
+            case "$code" in 200|503) break ;; esac
+            sleep 2
           done
-          cat /tmp/health
-          grep -q '"model_path"' /tmp/health
+          echo "status: $code"
+          cat health.json || true
+          echo
+          docker logs api
           docker rm -f api
+          case "$code" in
+            200|503) ;;
+            *) echo "The container did not answer with 200 or 503."; exit 1 ;;
+          esac
+          grep -q '"model_path"' health.json
