@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t medicarenet-api .
+
+      # Start the container and check the app answers. There is no model in CI,
+      # so /health returns 503 with "no model"; that still proves the image
+      # boots and serves. Both 200 and 503 count as up, and curl runs without
+      # -f so that a 503 body is still written to the file.
+      - name: Smoke test the image
+        run: |
+          docker run -d --name api -p 5000:5000 medicarenet-api
+          code=""
+          for i in $(seq 1 30); do
+            code=$(curl -sS -o health.json -w '%{http_code}' http://localhost:5000/health || true)
+            case "$code" in 200|503) break ;; esac
+            sleep 2
+          done
+          echo "status: $code"
+          cat health.json || true
+          echo
+          docker logs api
+          docker rm -f api
+          case "$code" in
+            200|503) ;;
+            *) echo "The container did not answer with 200 or 503."; exit 1 ;;
+          esac
+          grep -q '"model_path"' health.json

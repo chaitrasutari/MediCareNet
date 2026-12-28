@@ -1,119 +1,104 @@
-# MediCareNet 🩺 – Predictive Healthcare Insights with ML & Flask API
+# MediCareNet
 
-MediCareNet is an end-to-end machine learning pipeline designed to predict hospital readmissions based on patient EHR data. It includes preprocessing, model training (with Truncated SVD and XGBoost), and a Flask-based API for real-time predictions, fully containerized using Docker.
-
-
-## 📁 Project Structure
-
-```plaintext
-MediCareNet/
-├── Dockerfile                    # Defines the container image
-├── docker-compose.yml            # Docker Compose to run the service
-├── requirements.txt              # Python dependencies
-
-├── test/                         # Testing inputs and utilities
-│   └── sample_input_components.json  # Sample input (50D SVD vector) for testing /predict
-
-├── data/processed                         # Dataset files
-│   ├── cleaned_data.csv          # Raw cleaned EHR dataset
-│   └── feature_engineered_data.csv  # Output from preprocessing
-
-├── src/                          # Source code
-│   ├── preprocess.py             # Data cleaning & feature engineering script
-│   ├── train.py                  # Model training pipeline
-│   └── models/                   # Folder for trained models
-│       └── XGBoost_model.pkl     # Trained XGBoost model (SVD-reduced input)
-│   └── api/                   
-│       └── app.py                # Flask API for inference 
+Predicts 30-day hospital readmission from EHR data, served as a Flask API and
+containerized. Experiments are tracked with MLflow, and data and models are
+versioned with DVC.
 
 ```
+cleaned EHR ──> features ──> one-hot ──> TruncatedSVD (50) ──> XGBoost ──> API
+                   │                          │                  │
+                 DVC                        DVC               MLflow
+```
 
-## 🚀 Getting Started
+## What is here
 
-### 1. 📦 Clone the Repository
+| Part | Where |
+|---|---|
+| Preprocessing and features | `src/models/preprocess.py` |
+| Training, tuning, MLflow logging | `src/models/train.py` |
+| Flask API | `src/api/app.py`, entry point `app.py` |
+| Pipeline stages | `dvc.yaml` |
+| Notebooks: validation, EDA, features, training | `notebooks/` |
+| Tests | `tests/test_api.py` |
+
+## Run the API
+
+The model is tracked by DVC, not committed, so fetch or train it first:
 
 ```bash
-git clone https://github.com/chaitrasutari/MediCareNet.git
-cd MediCareNet
+pip install -r requirements.txt
+dvc pull                      # or: python src/models/train.py --input ... --model_out ...
+python app.py                 # http://localhost:5000
 ```
 
+Or `docker compose up --build`.
 
-### 2. 🐳 Run the Project via Docker
+The model takes 50 TruncatedSVD components, not raw clinical columns, so the
+API expects that vector. One record:
 
-If You ONLY Want to Run Predictions via Docker
-
-Make sure Docker Desktop is installed and running.
-
-#### Build and start the Flask API:
-```bash
-docker compose up --build
-```
-
-You should see:
-```bash
-* Running on all addresses (0.0.0.0)
-* Running on http://127.0.0.1:5000
-```
-
-## 📬 API Endpoints
-
-### 🔹 `/predict` [POST]
-Accepts a 50-dimensional vector (output of Truncated SVD) and returns a binary prediction (0 or 1).
-
-#### Sample Request
 ```bash
 curl -X POST http://localhost:5000/predict \
-  -H "Content-Type: application/json" \
-  -d @test/sample_input_components.json
+  -H 'Content-Type: application/json' -d @tests/sample_input.json
 ```
 
-#### Sample Response
 ```json
-{"prediction": 0}
+{"readmission_probability": 0.2137, "prediction": 0, "risk": "low"}
 ```
 
+A batch, with `{"instances": [[...], [...]]}`, returns
+`{"count": 2, "predictions": [...]}`. Three input shapes are accepted: a bare
+list, `{"components": [...]}`, and the numbered `{"component_0": ...}` form.
 
-## 🧠 Do You Need to Retrain the Model?
+`GET /health` reports whether a model is loaded, and returns 503 when there is
+none, so a container without `dvc pull` fails visibly rather than at the first
+prediction.
 
-### Full pipeline:
+| Variable | Default | Meaning |
+|---|---|---|
+| `MODEL_PATH` | `src/models/XGBoost_model.pkl` | Where the model is read from |
+| `N_COMPONENTS` | `50` | Values expected per record |
+| `DECISION_THRESHOLD` | `0.5` | Probability above which a record is high risk |
+| `MAX_BATCH` | `1000` | Largest batch per request |
 
-#### Run preprocessing:
+## Data
+
+The dataset is *Diabetes 130-US hospitals, 1999–2008* from the UCI repository.
+It is not redistributed here. Put `cleaned_data.csv` under `data/processed/`
+and run `dvc repro` to rebuild the features and the model.
+
+## Model performance
+
+**Not reproduced in this repository.** The numbers in `docs/model_report.md`
+come from MLflow runs on a local machine, and CI cannot verify them because the
+dataset is not committed. To see them for yourself:
+
 ```bash
-python src/preprocess.py --input data/processed/cleaned_data.csv --output data/processed/feature_engineered_data.csv
+dvc repro && mlflow ui     # http://localhost:5000
 ```
 
-#### Train the model:
+Treat any figure quoted elsewhere as unverified until it is regenerated from
+that run. Readmission data is heavily imbalanced, so accuracy is a poor measure
+here; F1 and ROC-AUC on a held-out split are the ones to report.
+
+## Test
+
 ```bash
-python src/models/train.py --input data/processed/feature_engineered_data.csv --model_out src/models/XGBoost_model.pkl
+pytest
 ```
 
-#### Then build and run the API:
-```bash
-docker compose up --build
-```
+19 tests. They train a small XGBoost model on synthetic data and check the
+service: single and batch prediction, all three input shapes, the threshold, a
+model without `predict_proba`, and the errors for wrong lengths, non-numeric
+values, NaN, oversized batches, a non-JSON body and a missing model file. They
+check the API's behaviour, not the model's accuracy.
 
----
+## Notes and limits
 
-| Scenario                      | Action                                           |
-|------------------------------|--------------------------------------------------|
-| Use the pre-trained model | Just run `docker compose up --build`            |
-| Retrain the model         | Run `preprocess.py` → `train.py` → then Docker  |
-
-
-## ⚙️ MLOps Overview
-
-This project integrates several essential MLOps principles to ensure reproducibility, modularity, scalability, and deployment-readiness.
-
-
-
-### MLOps Practices
-
-| Category            | Tools/Approach              | Description |
-|---------------------|-----------------------------|-------------|
-| **Experiment Tracking** | `MLflow` (`train.py`)     | Logs models, hyperparameters, and metrics like F1 and ROC-AUC. Each model run is traceable and reproducible. |
-| **Reproducibility**     | `joblib`, `train.py` CLI args | Trained models are saved as `.pkl` files; training parameters are configurable via command-line arguments. |
-| **Modular Code**        | `preprocess.py`, `train.py`, `app.py` | Clear separation between preprocessing, model training, and API inference logic. |
-| **Model Packaging**     | `Flask + Docker`          | The model is served using a lightweight Flask API, wrapped in a Docker container for consistent deployment. |
-| **Local Deployment**    | `docker-compose`          | Spin up the inference server locally with one command using Docker Compose. |
-
-
+- The DVC remote in `.dvc/config` is a local Windows path, so `dvc pull` works
+  only on the machine that created it. A shared remote such as S3 would make it
+  work anywhere.
+- The deploy workflow builds the image and smoke-tests it. Pushing to EC2 is
+  still manual, as described in `docs/deployment_guide.md`.
+- The API has no authentication and no audit log, so it is not fit for real
+  patient data as it stands.
+- A readmission model predicts a statistical pattern, not a clinical judgment.

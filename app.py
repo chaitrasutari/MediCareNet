@@ -1,22 +1,13 @@
-# app.py
-from flask import Flask, request, jsonify
-import joblib
-import pandas as pd
+"""Entry point, kept at the root because the Dockerfile and docs reference it.
 
-app = Flask(__name__)
+The API itself lives in src/api/app.py.
+"""
+import os
+import sys
 
-# Load your model (choose the best one)
-model = joblib.load("src/models/XGBoost_model.pkl")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-@app.route("/predict", methods=["POST"])
-def predict():
-    try:
-        data = request.json
-        input_df = pd.DataFrame([data])
-        prediction = model.predict(input_df)[0]
-        return jsonify({"prediction": int(prediction)})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
+from src.api.app import app  # noqa: E402
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", 5000)))
