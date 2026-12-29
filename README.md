@@ -23,6 +23,10 @@ cleaned EHR ──> features ──> one-hot ──> TruncatedSVD (50) ──> X
 
 ## Demo
 
+![A prediction at the default threshold, the same patient cleared at 0.90, then a new patient](demo/demo.gif)
+
+*The served model is trained on synthetic data, as the banner in the recording says.*
+
 `demo/app.py` is a Gradio app that serves predictions and lets you move the
 decision threshold. It deploys to a Hugging Face Space. **It serves a model
 trained on synthetic data**, built by `demo/make_demo_model.py`, because the
