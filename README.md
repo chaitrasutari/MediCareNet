@@ -21,6 +21,18 @@ cleaned EHR ──> features ──> one-hot ──> TruncatedSVD (50) ──> X
 | Notebooks: validation, EDA, features, training | `notebooks/` |
 | Tests | `tests/test_api.py` |
 
+## Demo
+
+![A prediction at the default threshold, the same patient cleared at 0.90, then a new patient](demo/demo.gif)
+
+*The served model is trained on synthetic data, as the banner in the recording says.*
+
+`demo/app.py` is a Gradio app that serves predictions and lets you move the
+decision threshold. It deploys to a Hugging Face Space. **It serves a model
+trained on synthetic data**, built by `demo/make_demo_model.py`, because the
+real model is tracked by DVC and not committed; the app says so on screen. If
+`src/models/XGBoost_model.pkl` is present it loads that instead.
+
 ## Run the API
 
 The model is tracked by DVC, not committed, so fetch or train it first:
