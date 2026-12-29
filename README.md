@@ -27,11 +27,12 @@ cleaned EHR ──> features ──> one-hot ──> TruncatedSVD (50) ──> X
 
 *The served model is trained on synthetic data, as the banner in the recording says.*
 
-`demo/app.py` is a Gradio app that serves predictions and lets you move the
-decision threshold. It deploys to a Hugging Face Space. **It serves a model
-trained on synthetic data**, built by `demo/make_demo_model.py`, because the
-real model is tracked by DVC and not committed; the app says so on screen. If
-`src/models/XGBoost_model.pkl` is present it loads that instead.
+`demo/streamlit_app.py` serves predictions and lets you move the decision
+threshold. It deploys to Streamlit Community Cloud for free. **It serves a
+model trained on synthetic data**, built by `demo/make_demo_model.py` at
+startup, because the real model is tracked by DVC and not committed; the app
+says so on screen. If `src/models/XGBoost_model.pkl` is present it loads that
+instead.
 
 ## Run the API
 
