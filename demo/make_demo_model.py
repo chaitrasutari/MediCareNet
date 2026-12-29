@@ -17,7 +17,7 @@ N_COMPONENTS = 50
 OUT = Path(__file__).resolve().parent / "demo_model.pkl"
 
 
-def main(seed: int = 7) -> None:
+def main(seed: int = 7, out: Path | None = None) -> Path:
     rng = np.random.default_rng(seed)
     X = rng.normal(size=(4000, N_COMPONENTS))
     # An invented rule: the first few components drive risk, plus noise.
@@ -35,8 +35,11 @@ def main(seed: int = 7) -> None:
     print(f"On synthetic held-out data: ROC-AUC {roc_auc_score(y[3000:], held_out):.3f}, "
           f"F1 {f1_score(y[3000:], (held_out >= 0.5).astype(int)):.3f}")
     print("These numbers describe invented data, not hospital readmissions.")
-    joblib.dump(model, OUT)
-    print(f"Wrote {OUT}")
+    out = Path(out or OUT)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(model, out)
+    print(f"Wrote {out}")
+    return out
 
 
 if __name__ == "__main__":

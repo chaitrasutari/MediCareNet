@@ -7,6 +7,7 @@ implying clinical accuracy.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))  # make_demo_model lives beside this file
 
 from src.api.app import parse_components, predict_matrix  # noqa: E402
 
@@ -23,10 +25,27 @@ N_COMPONENTS = 50
 REAL_MODEL = HERE.parent / "src" / "models" / "XGBoost_model.pkl"
 DEMO_MODEL = HERE / "demo_model.pkl"
 
-if REAL_MODEL.exists():
-    model, USING_REAL = joblib.load(REAL_MODEL), True
-else:
-    model, USING_REAL = joblib.load(DEMO_MODEL), False
+def load_model():
+    """The real model if it is there, otherwise a freshly built demo one.
+
+    demo_model.pkl is not committed, because .gitignore excludes *.pkl and a
+    pickle built by another library version may not load anyway. Training it
+    here takes a second or two and always matches the installed xgboost.
+    """
+    if REAL_MODEL.exists():
+        return joblib.load(REAL_MODEL), True
+    if DEMO_MODEL.exists():
+        try:
+            return joblib.load(DEMO_MODEL), False
+        except Exception as exc:                      # version skew, bad file
+            print(f"Could not load {DEMO_MODEL}: {exc}. Rebuilding it.")
+    from make_demo_model import main as build
+
+    writable = DEMO_MODEL if os.access(HERE, os.W_OK) else Path("/tmp/demo_model.pkl")
+    return joblib.load(build(out=writable)), False
+
+
+model, USING_REAL = load_model()
 
 PROVENANCE = (
     "**Serving the real DVC-tracked model.**" if USING_REAL else

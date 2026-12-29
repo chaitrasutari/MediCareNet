@@ -1,0 +1,63 @@
+name: Deploy demo to Hugging Face Space
+
+# One-time setup, in this repository's Settings -> Secrets and variables -> Actions:
+#   Secret   HF_TOKEN  - a Hugging Face token with write access
+#   Variable HF_SPACE  - the Space to deploy to, e.g. chaitrasutari/my-space
+# The Space is created on the first run if it does not exist yet.
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: vars.HF_SPACE != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install --quiet "huggingface_hub>=0.25"
+
+      - name: Create the Space if it is not there yet
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          python - <<'EOF'
+          import os
+          from huggingface_hub import create_repo
+          url = create_repo(repo_id=os.environ["HF_SPACE"], repo_type="space",
+                            space_sdk="gradio", exist_ok=True,
+                            token=os.environ["HF_TOKEN"])
+          print("Space:", url)
+          EOF
+
+      - name: Assemble the Space contents
+        run: |
+          mkdir -p space/src
+          cp -r demo space/
+          cp -r src/api space/src/
+          touch space/src/__init__.py
+          mv space/demo/README_space.md space/README.md
+          mv space/demo/requirements.txt space/requirements.txt
+          rm -f space/demo/demo.gif
+          find space -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+          ls -R space | head -30
+
+      - name: Push to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          cd space
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Deploy from ${{ github.sha }}"
+          git push -q --force \
+            "https://user:$HF_TOKEN@huggingface.co/spaces/$HF_SPACE" HEAD:main
+          echo "Deployed to https://huggingface.co/spaces/$HF_SPACE"
