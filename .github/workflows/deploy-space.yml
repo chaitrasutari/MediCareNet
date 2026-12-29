@@ -13,8 +13,23 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    if: vars.HF_SPACE != ''
+    # Skip quietly on a push, but on a manual run say plainly what is missing.
+    if: vars.HF_SPACE != '' || github.event_name == 'workflow_dispatch'
     steps:
+      - name: Check the setup is done
+        run: |
+          missing=0
+          if [ -z "${{ vars.HF_SPACE }}" ]; then
+            echo "::error::HF_SPACE is not set. Settings -> Secrets and variables -> Actions -> Variables tab -> New repository variable, named HF_SPACE, for example chaitrasutari/visioniq"
+            missing=1
+          fi
+          if [ -z "${{ secrets.HF_TOKEN }}" ]; then
+            echo "::error::HF_TOKEN is not set. Settings -> Secrets and variables -> Actions -> Secrets tab -> New repository secret, named HF_TOKEN, holding a Hugging Face write token"
+            missing=1
+          fi
+          [ "$missing" = "0" ] || exit 1
+          echo "Deploying to https://huggingface.co/spaces/${{ vars.HF_SPACE }}"
+
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
