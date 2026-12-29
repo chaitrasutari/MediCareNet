@@ -42,12 +42,29 @@ jobs:
           HF_SPACE: ${{ vars.HF_SPACE }}
         run: |
           python - <<'EOF'
-          import os
-          from huggingface_hub import create_repo
-          url = create_repo(repo_id=os.environ["HF_SPACE"], repo_type="space",
-                            space_sdk="gradio", exist_ok=True,
-                            token=os.environ["HF_TOKEN"])
-          print("Space:", url)
+          import os, sys
+          from huggingface_hub import HfApi
+          from huggingface_hub.errors import HfHubHTTPError
+
+          space, token = os.environ["HF_SPACE"], os.environ["HF_TOKEN"]
+          api = HfApi(token=token)
+          # Creating is refused with 402 even for a Space that already exists,
+          # so only call it when the Space is genuinely missing.
+          if api.repo_exists(repo_id=space, repo_type="space"):
+              print(f"Space {space} already exists; pushing to it.")
+              sys.exit(0)
+          try:
+              print("Created:", api.create_repo(repo_id=space, repo_type="space",
+                                                space_sdk="gradio"))
+          except HfHubHTTPError as exc:
+              if exc.response is not None and exc.response.status_code == 402:
+                  print("::error::Hugging Face refused to create the Space (402). "
+                        "Gradio and Docker Spaces on free cpu-basic now need a PRO "
+                        "subscription; only static Spaces are free. Either subscribe "
+                        "at https://huggingface.co/pro, or create the Space yourself "
+                        "and re-run this workflow, which will push to it.")
+                  sys.exit(1)
+              raise
           EOF
 
       - name: Assemble the Space contents
